@@ -1,0 +1,68 @@
+# 日志域：消费 MQ 事件，在本地事务内幂等写入日志和日统计，并向管理域提供内部查询接口。
+# 占位符语法为 ${环境变量:默认值}；Docker 容器内的 127.0.0.1 指向容器自身。
+server:
+  port: ${SERVER_PORT:8084}
+spring:
+  # 服务名是注册中心与 lb:// 路由、内部 HTTP 客户端之间的约定，修改时必须同步。
+  application:
+    name: toolgate-observability
+  # 按服务名读取 Nacos 配置；optional 允许资源缺失，不等于关闭注册或保证 Nacos 故障时仍能启动。
+  config:
+    import: optional:nacos:${spring.application.name}.yaml
+  # 数据按服务归属隔离；管理域和日志域各连自己的数据库，不能通过跨库查询绕开接口。
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${OBSERVABILITY_DB_URL:jdbc:mysql://127.0.0.1:3306/toolgate_observability?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&characterEncoding=utf8&useUnicode=true}
+    username: ${OBSERVABILITY_DB_USERNAME:${DB_USERNAME:root}}
+    password: ${OBSERVABILITY_DB_PASSWORD:${DB_PASSWORD:123456}}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:toolgate}
+    password: ${RABBITMQ_PASSWORD:toolgate}
+    # correlated 确认 broker 接收，returns + mandatory 检测无法路由；不表示消费者已经落库。
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        # 监听器在事务提交或可靠转移消息后手动 ACK，失败分支由监听器决定重试。
+        acknowledge-mode: manual
+        concurrency: 3
+        prefetch: 10
+        default-requeue-rejected: false
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      username: ${NACOS_USERNAME:nacos}
+      password: ${NACOS_PASSWORD:nacos}
+      # discovery 用于注册/发现实例，config 用于读取配置，两者是独立功能。
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+      # 按服务名读取 Nacos 配置；optional 允许资源缺失，不等于关闭注册或保证 Nacos 故障时仍能启动。
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+    sentinel:
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+mybatis-plus:
+  type-aliases-package: com.toolgate.entity
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+toolgate:
+  # 各服务需使用一致的内部令牌（代码要求至少 32 字符）；此令牌不代表最终用户权限。
+  internal-token: ${TOOLGATE_INTERNAL_TOKEN:local-toolgate-internal-token-change-before-use-2026}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

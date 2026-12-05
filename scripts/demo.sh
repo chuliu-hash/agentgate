@@ -20,6 +20,19 @@ extract_num() {
   printf '%s' "$1" | sed -n "s/.*\"$2\":\([0-9][0-9]*\).*/\1/p" | head -n 1
 }
 
+# Extract an API object by code before reading its id. The API response does not
+# guarantee field order, so matching a fixed string such as {"id":...,"code":...}
+# is brittle.
+extract_api_id() {
+  local json="$1"
+  local code="$2"
+  local api_object
+  api_object=$(printf '%s' "$json" \
+    | grep -oE "\\{[^{}]*\"code\":\"$code\"[^{}]*\\}" \
+    | head -n 1)
+  extract_num "$api_object" id
+}
+
 section() {
   echo
   echo "============================================================"
@@ -90,8 +103,8 @@ require_value "$PLAN_ID" "没有可用的配额套餐"
 echo "quota plan id: $PLAN_ID"
 
 APIS=$(curl -s "$BASE_URL/developer/apis" -H "Authorization: Bearer $DEV_TOKEN")
-WEATHER_API_ID=$(printf '%s' "$APIS" | grep -o '{"id":[0-9]*,"code":"weather"' | head -n 1 | grep -o '[0-9]*')
-ORDER_API_ID=$(printf '%s' "$APIS" | grep -o '{"id":[0-9]*,"code":"order"' | head -n 1 | grep -o '[0-9]*')
+WEATHER_API_ID=$(extract_api_id "$APIS" weather)
+ORDER_API_ID=$(extract_api_id "$APIS" order)
 require_value "$WEATHER_API_ID" "未找到 weather API，请确认 DataInitializer 已执行"
 require_value "$ORDER_API_ID" "未找到 order API，请确认 DataInitializer 已执行"
 echo "weather api id: $WEATHER_API_ID, order api id: $ORDER_API_ID"

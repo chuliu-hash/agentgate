@@ -1,0 +1,70 @@
+# 调用域：签名鉴权、Nonce 防重放、Redis 限流与额度预占、上游代理，以及本地 outbox 日志投递。
+# 占位符语法为 ${环境变量:默认值}；Docker 容器内的 127.0.0.1 指向容器自身。
+server:
+  port: ${SERVER_PORT:8083}
+spring:
+  # 服务名是注册中心与 lb:// 路由、内部 HTTP 客户端之间的约定，修改时必须同步。
+  application:
+    name: toolgate-invocation
+  # 按服务名读取 Nacos 配置；optional 允许资源缺失，不等于关闭注册或保证 Nacos 故障时仍能启动。
+  config:
+    import: optional:nacos:${spring.application.name}.yaml
+  data.redis:
+    host: ${REDIS_HOST:127.0.0.1}
+    port: ${REDIS_PORT:6379}
+    password: ${REDIS_PASSWORD:123456}
+    timeout: 2s
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:toolgate}
+    password: ${RABBITMQ_PASSWORD:toolgate}
+    # correlated 确认 broker 接收，returns + mandatory 检测无法路由；不表示消费者已经落库。
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      username: ${NACOS_USERNAME:nacos}
+      password: ${NACOS_PASSWORD:nacos}
+      # discovery 用于注册/发现实例，config 用于读取配置，两者是独立功能。
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+      # 按服务名读取 Nacos 配置；optional 允许资源缺失，不等于关闭注册或保证 Nacos 故障时仍能启动。
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+    sentinel:
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+  jackson:
+    time-zone: Asia/Shanghai
+agentgate:
+  openapi:
+    max-body-bytes: 1048576
+    timestamp-window-seconds: 300
+    nonce-ttl-minutes: 5
+    connect-timeout-ms: 3000
+    read-timeout-ms: 5000
+  ssrf:
+    allow-loopback: ${AGENTGATE_SSRF_ALLOW_LOOPBACK:true}
+  security:
+    trust-proxy: ${AGENTGATE_TRUST_PROXY:true}
+toolgate:
+  # 各服务需使用一致的内部令牌（代码要求至少 32 字符）；此令牌不代表最终用户权限。
+  internal-token: ${TOOLGATE_INTERNAL_TOKEN:local-toolgate-internal-token-change-before-use-2026}
+  # 本地文件待发送队列需要持久卷；每个调用实例使用独立子目录，避免多实例扫描相同文件。
+  outbox:
+    directory: ${TOOLGATE_OUTBOX_DIRECTORY:/app/data/call-log-outbox/${HOSTNAME:local}}
+    poll-ms: 3000
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

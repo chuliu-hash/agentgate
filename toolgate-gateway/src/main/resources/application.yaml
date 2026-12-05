@@ -1,0 +1,31 @@
+# 统一入口：按路径路由到管理或调用服务，拦截内部路径并透传追踪标识。Gateway 不负责套餐扣费。
+# 占位符语法为 ${环境变量:默认值}；Docker 容器内的 127.0.0.1 指向容器自身。
+server:
+  port: ${SERVER_PORT:8081}
+spring:
+  # 服务名是注册中心与 lb:// 路由、内部 HTTP 客户端之间的约定，修改时必须同步。
+  application:
+    name: toolgate-gateway
+  # 按服务名读取 Nacos 配置；optional 允许资源缺失，不等于关闭注册或保证 Nacos 故障时仍能启动。
+  config:
+    import: optional:nacos:${spring.application.name}.yaml
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+      username: ${NACOS_USERNAME:nacos}
+      password: ${NACOS_PASSWORD:nacos}
+      # discovery 用于注册/发现实例，config 用于读取配置，两者是独立功能。
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+      # 按服务名读取 Nacos 配置；optional 允许资源缺失，不等于关闭注册或保证 Nacos 故障时仍能启动。
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        file-extension: yaml
+    sentinel:
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
